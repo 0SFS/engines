@@ -1,7 +1,7 @@
 import "./engineMonitor.css";
 import { closeHelpTooltipWithin, createHelpTooltip } from "foss-earth/shell";
 import {
-  createTransitionLog, deriveEnginePhase, discoverReadableProperties, discreteEngineState, readEngineSample,
+  createTransitionLog, deriveEnginePhase, discoverReadableProperties, discreteEngineState, ENGINE_PATHS, readEngineSample,
   type EngineMonitorDefinition, type EnginePhaseReading, type EngineReader, type EngineSample,
 } from "./engineMonitorModel";
 import { createEngineSummary, engineRotorDescription, engineRotorMotionDescription, engineRotorSpeeds, engineSummaryView, type EngineSummaryView, type FuelFlowUnit } from "./engineSummary";
@@ -112,6 +112,14 @@ function setText(node: HTMLElement, text: string): void {
 
 let instanceCount = 0;
 
+/** The JSBSim SDK's property batch, as far as the monitor reads one. */
+interface ReadBatch { readonly missing: readonly string[]; read(target?: Float64Array): Float64Array; dispose(): void }
+/** A reader that can also resolve properties once, as the JSBSim SDK can. */
+interface BatchReader { createPropertyBatch?(paths: readonly string[], options?: { create?: boolean }): ReadBatch }
+interface SampleBatch { batch: ReadBatch; paths: readonly string[]; present: readonly boolean[]; values: Float64Array }
+/** Every property a sample may read. Reads have no side effects, so reading one a sample skips changes nothing. */
+const SAMPLE_PATHS: readonly string[] = Object.values(ENGINE_PATHS);
+
 export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOptions = {}): EngineMonitorHandle {
   const storage = options.storage === undefined ? defaultStorage() : options.storage;
   const now = options.now ?? (() => performance.now());
@@ -162,6 +170,7 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
   let sourceReader: EngineReader | null = null;
   let held = false;
   let available: Set<string> | null = null;
+  let sampleBatch: SampleBatch | null = null;
   let properties: string[] = [];
   let lastRender = Number.NEGATIVE_INFINITY;
   let logDirty = true;
@@ -396,6 +405,32 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
 
   };
 
+  /** The sample's properties this model publishes, resolved once, for a reader that can; null for one that cannot. */
+  const makeSampleBatch = (reader: EngineReader): SampleBatch | null => {
+    const create = (reader as BatchReader).createPropertyBatch;
+    const paths = SAMPLE_PATHS.filter(path => available!.has(path));
+    if (typeof create !== "function" || paths.length === 0) return null;
+    let batch: ReadBatch;
+    try { batch = create.call(reader, paths, { create: false }); }
+    catch { return null; }
+    // A property the model lacks reads NaN from a batch but the backend's default when read alone: those stay single reads.
+    return { batch, paths, present: paths.map(path => !batch.missing.includes(path)), values: new Float64Array(paths.length) };
+  };
+  /** Fills an update's shared reads with one batch read, before anything reads through them. */
+  const seedSample = (reader: EngineReader, values: Map<string, number>): void => {
+    if (!sampleBatch) return;
+    let read: Float64Array;
+    try { read = sampleBatch.batch.read(sampleBatch.values); }
+    catch {
+      // Loading a model disposes the SDK's batches: resolve the paths again.
+      sampleBatch.batch.dispose();
+      sampleBatch = makeSampleBatch(reader);
+      if (!sampleBatch) return;
+      read = sampleBatch.batch.read(sampleBatch.values);
+    }
+    for (let i = 0; i < sampleBatch.paths.length; i++) if (sampleBatch.present[i]) values.set(sampleBatch.paths[i]!, read[i]!);
+  };
+
   let reading: EngineReading | null = null;
   const handle: EngineMonitorHandle = {
     getReading: () => reading,
@@ -413,7 +448,12 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
         sourceReader = reader;
         properties = discoverReadableProperties(reader);
         available = new Set(properties);
+        sampleBatch?.batch.dispose();
+        sampleBatch = makeSampleBatch(reader);
+        seedSample(reader, values);
         build(cached);
+      } else {
+        seedSample(reader, values);
       }
       const sample = readEngineSample(cached, available, options.definition);
       liveData?.capture(cached, sample.simTimeS, held);
@@ -474,6 +514,8 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
       orbs.destroy();
       summary.destroy();
       reading = null;
+      sampleBatch?.batch.dispose();
+      sampleBatch = null;
       liveData?.destroy();
       for (const help of detailHelpControls.splice(0)) help.destroy();
       detachDetails();

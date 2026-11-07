@@ -799,4 +799,102 @@ describe("engine monitor", () => {
     expect(root.querySelector(".flight-engine__spools")?.hidden).toBe(true);
     expect(root.textContent).toMatch(/publishes no engine properties/);
   });
+
+  /** fakeReader with the SDK's batches: each batch reads the same values, and can be disposed as a model load does. */
+  function batchedReader(values: Record<string, number>, missing: readonly string[] = []) {
+    const reader = fakeReader(values, WRITE_ONLY);
+    const batches: { paths: readonly string[]; options: unknown; disposed: boolean; reads: number; dispose: () => void }[] = [];
+    const createPropertyBatch = vi.fn((paths: readonly string[], options?: unknown) => {
+      const batch = {
+        paths, options, disposed: false, reads: 0, missing: paths.filter((path) => missing.includes(path)),
+        read(target = new Float64Array(paths.length)) {
+          if (batch.disposed) throw new Error("PropertyBatch has been disposed.");
+          batch.reads++;
+          paths.forEach((path, index) => { target[index] = missing.includes(path) ? Number.NaN : values[path] ?? 0; });
+          return target;
+        },
+        dispose: vi.fn(() => { batch.disposed = true; }),
+      };
+      batches.push(batch);
+      return batch;
+    });
+    const single = vi.spyOn(reader, "getPropertyValue");
+    return { reader: Object.assign(reader, { createPropertyBatch }), batches, createPropertyBatch, single };
+  }
+  const singleReads = (single: { mock: { calls: unknown[][] } }, path: string) => single.mock.calls.filter(([read]) => read === path).length;
+
+  it("reads a sample's properties with one batch made once per model, and the same reading as one read at a time", () => {
+    root = document.createElement("div");
+    const plain = mount({ definition: { kind: "turbine" } });
+    plain.update(fakeReader(sf50Values(), WRITE_ONLY));
+    const expected = plain.getReading();
+    plain.destroy();
+    root.replaceChildren();
+    const { reader, batches, createPropertyBatch, single } = batchedReader(sf50Values());
+    const monitor = mount({ definition: { kind: "turbine" } });
+    monitor.update(reader);
+    expect(monitor.getReading()).toEqual(expected);
+    expect(createPropertyBatch).toHaveBeenCalledTimes(1);
+    // Only what the catalogue lists, and nothing created.
+    expect(batches[0]!.paths).toContain("propulsion/engine/n1");
+    expect(batches[0]!.paths).not.toContain("propulsion/engine/engine-rpm");
+    expect(batches[0]!.options).toEqual({ create: false });
+    single.mockClear();
+    for (let i = 0; i < 3; i++) monitor.update(reader);
+    expect(createPropertyBatch).toHaveBeenCalledTimes(1);
+    expect(batches[0]!.reads).toBe(4);
+    for (const path of ["propulsion/engine/n1", "propulsion/engine/thrust-lbs", "simulation/sim-time-sec", "velocities/vc-kts"]) {
+      expect(singleReads(single, path), path).toBe(0);
+    }
+    monitor.destroy();
+    expect(batches[0]!.dispose).toHaveBeenCalled();
+  });
+
+  it("resolves a sample's paths again once a model load has disposed the batch", () => {
+    root = document.createElement("div");
+    const { reader, batches, createPropertyBatch, single } = batchedReader(sf50Values());
+    const monitor = mount({ definition: { kind: "turbine" } });
+    monitor.update(reader);
+    batches[0]!.disposed = true;
+    reader.values["propulsion/engine/n1"] = 61.5;
+    single.mockClear();
+    monitor.update(reader);
+    expect(createPropertyBatch).toHaveBeenCalledTimes(2);
+    expect(monitor.getReading()?.sample.n1Pct).toBe(61.5);
+    expect(singleReads(single, "propulsion/engine/n1")).toBe(0);
+    monitor.update(reader);
+    expect(createPropertyBatch).toHaveBeenCalledTimes(2);
+    expect(batches[1]!.reads).toBe(2);
+  });
+
+  it("reads alone a property the batch reports missing, which reads the backend's default rather than NaN", () => {
+    root = document.createElement("div");
+    const { reader, single } = batchedReader(sf50Values(), ["propulsion/engine/thrust-lbs"]);
+    const monitor = mount({ definition: { kind: "turbine" } });
+    monitor.update(reader);
+    single.mockClear();
+    monitor.update(reader);
+    expect(singleReads(single, "propulsion/engine/thrust-lbs")).toBe(1);
+    expect(monitor.getReading()?.sample.thrustLbf).toBe(212.6);
+    expect(singleReads(single, "propulsion/engine/n1")).toBe(0);
+  });
+
+  it("makes a new batch for a new reader and disposes the old one, and reads one at a time from a reader that cannot make one", () => {
+    root = document.createElement("div");
+    const first = batchedReader(sf50Values()), second = batchedReader({ ...sf50Values(), "propulsion/engine/n1": 70 });
+    const monitor = mount({ definition: { kind: "turbine" } });
+    monitor.update(first.reader);
+    monitor.update(second.reader);
+    expect(first.batches[0]!.dispose).toHaveBeenCalled();
+    expect(second.createPropertyBatch).toHaveBeenCalledTimes(1);
+    expect(monitor.getReading()?.sample.n1Pct).toBe(70);
+    const failing = batchedReader(sf50Values());
+    failing.createPropertyBatch.mockImplementation(() => { throw new Error("This JSBSim wasm build does not include PropertyBatch bindings."); });
+    monitor.update(failing.reader);
+    failing.single.mockClear();
+    monitor.update(failing.reader);
+    expect(failing.createPropertyBatch).toHaveBeenCalledTimes(1);
+    expect(singleReads(failing.single, "propulsion/engine/n1")).toBe(1);
+    expect(monitor.getReading()?.sample.n1Pct).toBe(50.8);
+  });
 });
