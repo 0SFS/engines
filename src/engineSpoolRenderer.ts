@@ -184,7 +184,7 @@ async function gpuPainter(canvas: HTMLCanvasElement, device: GPUDevice): Promise
   }
 }
 
-/** FOSS Earth's `noteCanvasDrawn` event (@foss-earth/ui/browser), by name: this package does not depend on it. */
+/** The shared `noteCanvasDrawn` event from `@g-ai/3d-ui/browser`, used by name. */
 const CANVAS_DRAWN_EVENT = "foss-earth:canvas-drawn";
 
 function glPainter(canvas: HTMLCanvasElement, kind: "webgl2" | "webgl1", onLoss: () => void): Painter {

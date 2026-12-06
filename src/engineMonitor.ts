@@ -18,10 +18,11 @@ import type { EngineTestStandInitialState } from "./engineTestStand";
 export { closestUprightRingAngle } from "./engineSummary";
 
 /**
- * Live engine monitor. The HUD keeps a compact spool diagram (N1 around N2)
- * plus fuel flow. Clicking it opens the Engine tab, which shows every
- * engine property the model publishes, a log of each discrete change with its
- * simulation time, and what the audio core is hearing.
+ * Live engine monitor. The compact spool diagram (N1 around N2, or one RPM
+ * ring) plus fuel flow sits beside the throttle or in the Engine tab, from
+ * `osfs.engineMonitor.showOn`. On the flight view, clicking it opens Engine.
+ * Engine shows every property the model publishes, a log of each discrete
+ * change with its simulation time, and what the audio core is hearing.
  */
 
 /**
@@ -134,8 +135,6 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
   container.setAttribute("aria-label", "Engine monitor");
   const toggle = element("button", "flight-engine__summary");
   toggle.type = "button";
-  toggle.title = "Open engine details";
-  toggle.setAttribute("aria-expanded", "false");
   const summary = createEngineSummary();
   const readOrbSettings = (): EngineOrbSettings => ({
     fps: parameters.get("osfs.engineMonitor.orbFps"),
@@ -159,10 +158,8 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
   toggle.append(summary.diagram, summary.values);
   const panel = element("div", "flight-engine__details");
   panel.id = `flight-engine-details-${++instanceCount}`;
-  toggle.setAttribute("aria-controls", panel.id);
   panel.append(element("p", "flight-engine__muted", "Waiting for the flight model…"));
   container.append(toggle);
-  root.appendChild(container);
 
   let detailsHost: HTMLElement | null = null;
   let destroyed = false;
@@ -202,6 +199,31 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
   }
   panel.replaceChildren(settingsSection, liveSection);
 
+  /** Fly UI keeps the diagram beside the throttle. Engine tab parks it above these sections. */
+  const onFlyUi = (): boolean => parameters.get("osfs.engineMonitor.showOn") === "fly-ui";
+  const placeWidget = (): void => {
+    if (destroyed) return;
+    if (onFlyUi()) {
+      if (container.parentElement !== root) root.append(container);
+      toggle.tabIndex = 0;
+      toggle.title = "Open engine details";
+      toggle.setAttribute("aria-controls", panel.id);
+      toggle.setAttribute("aria-expanded", detailsHost ? "true" : "false");
+      toggle.removeAttribute("role");
+      toggle.removeAttribute("aria-label");
+      toggle.dataset.place = "fly-ui";
+    } else {
+      if (container.parentElement !== panel) panel.prepend(container);
+      toggle.tabIndex = -1;
+      toggle.removeAttribute("title");
+      toggle.removeAttribute("aria-controls");
+      toggle.removeAttribute("aria-expanded");
+      toggle.setAttribute("role", "group");
+      toggle.setAttribute("aria-label", "Engine spool diagram");
+      toggle.dataset.place = "engine-tab";
+    }
+  };
+
   const save = (): void => {
     writeEngineMonitorLayout(storage, scope, layout);
   };
@@ -222,7 +244,7 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
     closeHelp();
     panel.remove();
     detailsHost = null;
-    toggle.setAttribute("aria-expanded", "false");
+    placeWidget();
   };
 
   const addSection = (id: string, title: string): HTMLDetailsElement => {
@@ -499,7 +521,7 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
       detachDetails();
       detailsHost = host;
       host.append(panel);
-      toggle.setAttribute("aria-expanded", "true");
+      placeWidget();
       logDirty = true;
       refreshNow();
       return () => { if (detailsHost === host) detachDetails(); };
@@ -508,6 +530,7 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
       if (destroyed) return;
       destroyed = true;
       stopFlowUnit();
+      stopPlace();
       for (const stop of stopOrbs) stop();
       for (const stop of stopHistory) stop();
       animation.destroy();
@@ -524,6 +547,8 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
   };
   // The HUD click and the Engine tab both change the unit; either redraws at once.
   const stopFlowUnit = parameters.watch("osfs.engineMonitor.fuelFlowUnit", refreshNow);
+  const stopPlace = parameters.watch("osfs.engineMonitor.showOn", placeWidget);
+  placeWidget();
   const syncHistory = () => { liveData?.configure(); };
   const stopHistory = [
     parameters.watch("osfs.engineMonitor.historySeconds", syncHistory),
@@ -549,7 +574,7 @@ export function createEngineMonitor(root: HTMLElement, options: EngineMonitorOpt
     parameters.watch("osfs.renderer.engineOrbs", syncOrbs),
   ];
 
-  toggle.addEventListener("click", () => { if (!destroyed) options.onOpen?.(); });
+  toggle.addEventListener("click", () => { if (!destroyed && onFlyUi()) options.onOpen?.(); });
   summary.flow.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();

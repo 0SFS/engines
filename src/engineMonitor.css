@@ -32,6 +32,19 @@
   border-color: rgba(255, 255, 255, 0.55);
 }
 
+/* In the Engine tab the diagram is a readout, not a control that opens the tab. */
+.flight-engine__summary[data-place="engine-tab"] {
+  cursor: default;
+}
+
+.flight-engine__summary[data-place="engine-tab"]:hover {
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.flight-engine__details > .flight-engine {
+  margin: 0 0 8px;
+}
+
 .flight-engine__summary:focus-visible {
   outline: 2px solid #e8b647;
   outline-offset: 1px;

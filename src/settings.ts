@@ -95,6 +95,22 @@ export const ENGINE_PARAMETERS_2 = [
     home: main(ENGINE_HISTORY), appliesLive: true, source: "engines/src/engineHistory.ts",
   },
   {
+    id: "osfs.engineMonitor.showOn",
+    label: "Show engine widget on",
+    description: "Where the spool diagram is drawn. Fly UI puts it beside the throttle. Engine tab keeps the flight view clear and shows the diagram here. N1, N2 and RPM already sit on the throttle. A drone's climb and yaw stick keeps its propeller speeds on the flight view either way.",
+    unit: "none",
+    kind: "choice",
+    choices: [
+      { id: "fly-ui", label: "Fly UI", description: "Beside the throttle on the flight view." },
+      { id: "engine-tab", label: "Engine tab", description: "In this tab, off the flight view." },
+    ],
+    default: "engine-tab",
+    defaultReason: "The throttle lever already shows N1, N2 and RPM, so the spool diagram stays in Engine until it is asked for on the flight view.",
+    home: main(ENGINE),
+    appliesLive: true,
+    source: "engines/src/engineMonitor.ts",
+  },
+  {
     id: "osfs.engineMonitor.fuelFlowUnit",
     label: "Fuel flow unit",
     description: "The unit the HUD engine line and the Engine tab show fuel flow in; clicking the HUD's fuel flow switches it.",

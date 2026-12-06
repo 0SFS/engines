@@ -234,7 +234,8 @@ describe("engine monitor", () => {
 
   it("starts as a HUD chip with the diagram, phase under it, and padded fuel flow", () => {
     root = document.createElement("div");
-    const monitor = mount({ soundStatus: () => status() });
+    const monitor = mount({ soundStatus: () => status(),
+      parameters: engineParameterDefaults({ "osfs.engineMonitor.showOn": "fly-ui" }) });
     monitor.update(fakeReader(sf50Values(), WRITE_ONLY));
     expect(text(".flight-engine__phase")).toBe("RUNNING");
     expect(root.querySelector(".flight-engine__title")).toBeNull();
@@ -357,7 +358,7 @@ describe("engine monitor", () => {
     const values = sf50Values();
     values["propulsion/engine/n1"] = 100;
     values["propulsion/engine/n2"] = 99.96;
-    const monitor = mount();
+    const monitor = mount({ parameters: engineParameterDefaults({ "osfs.engineMonitor.showOn": "fly-ui" }) });
     monitor.update(fakeReader(values, WRITE_ONLY));
     expect(text(".flight-engine__spool-n1 .flight-engine__spool-value")).toBe("100");
     expect(text(".flight-engine__spool--n2 .flight-engine__spool-value")).toBe("100");
@@ -426,7 +427,8 @@ describe("engine monitor", () => {
 
   it("keeps missing blade counts numeric-only instead of inventing a marker", () => {
     root = document.createElement("div");
-    const monitor = mount({ definition: { kind: "turbine" } });
+    const monitor = mount({ definition: { kind: "turbine" },
+      parameters: engineParameterDefaults({ "osfs.engineMonitor.showOn": "fly-ui" }) });
     monitor.update(fakeReader(sf50Values()));
     expect(createEngineSpoolRenderer).toHaveBeenCalledWith(expect.any(HTMLElement), expect.objectContaining({
       outerBlades: 0, innerBlades: 0,
@@ -553,7 +555,7 @@ describe("engine monitor", () => {
     root = document.createElement("div");
     const values = sf50Values();
     values["propulsion/engine/thrust-lbs"] = 90.4;
-    const monitor = mount();
+    const monitor = mount({ parameters: engineParameterDefaults({ "osfs.engineMonitor.showOn": "fly-ui" }) });
     monitor.update(fakeReader(values, WRITE_ONLY));
     expect(text(".flight-engine__spool-thrust .flight-engine__spool-value")).toBe("0090");
     values["propulsion/engine/thrust-lbs"] = 1213.2;
@@ -565,7 +567,7 @@ describe("engine monitor", () => {
     root = document.createElement("div");
     let opened = 0;
     const storage = memoryStorage();
-    const parameters = engineParameterDefaults();
+    const parameters = engineParameterDefaults({ "osfs.engineMonitor.showOn": "fly-ui" });
     const monitor = mount({ storage, parameters, onOpen: () => { opened += 1; } });
     monitor.update(fakeReader(sf50Values(), WRITE_ONLY));
     expect(text(".flight-engine__flow-value")).toBe("0171");
@@ -621,7 +623,7 @@ describe("engine monitor", () => {
 
   it("places HUD N1 and thrust with packed ring transforms", () => {
     root = document.createElement("div");
-    const monitor = mount();
+    const monitor = mount({ parameters: engineParameterDefaults({ "osfs.engineMonitor.showOn": "fly-ui" }) });
     Object.defineProperty(root.querySelector(".flight-engine__spools")!, "clientWidth", {
       configurable: true, get: () => 68,
     });
@@ -665,11 +667,38 @@ describe("engine monitor", () => {
     monitor.destroy();
   });
 
+  it("keeps the spool diagram in the Engine tab until Fly UI is chosen", () => {
+    root = document.createElement("div");
+    const parameters = engineParameterDefaults();
+    let opened = 0;
+    const monitor = mount({ parameters, onOpen: () => { opened += 1; } });
+    const host = document.createElement("div");
+    document.body.append(host);
+    expect(parameters.get("osfs.engineMonitor.showOn")).toBe("engine-tab");
+    expect(root.querySelector(".flight-engine")).toBeNull();
+    monitor.attachDetails(host);
+    const diagram = host.querySelector(".flight-engine__details > .flight-engine");
+    expect(diagram?.querySelector(".flight-engine__summary")).not.toBeNull();
+    expect(diagram?.querySelector(".flight-engine__summary")?.getAttribute("aria-expanded")).toBeNull();
+    host.querySelector<HTMLButtonElement>(".flight-engine__summary")?.click();
+    expect(opened).toBe(0);
+    parameters.set("osfs.engineMonitor.showOn", "fly-ui");
+    expect(root.querySelector(".flight-engine__summary")).not.toBeNull();
+    expect(host.querySelector(".flight-engine__summary")).toBeNull();
+    root.querySelector<HTMLButtonElement>(".flight-engine__summary")?.click();
+    expect(opened).toBe(1);
+    parameters.set("osfs.engineMonitor.showOn", "engine-tab");
+    expect(host.querySelector(".flight-engine__details > .flight-engine")).not.toBeNull();
+    expect(root.querySelector(".flight-engine")).toBeNull();
+    monitor.destroy();
+  });
+
   it("asks to open a tab instead of expanding in place", () => {
     root = document.createElement("div");
     let opened = 0;
     const reader = fakeReader(sf50Values(), WRITE_ONLY);
-    const monitor = mount({ onOpen: () => { opened += 1; } });
+    const monitor = mount({ onOpen: () => { opened += 1; },
+      parameters: engineParameterDefaults({ "osfs.engineMonitor.showOn": "fly-ui" }) });
     monitor.update(reader);
     root.querySelector<HTMLButtonElement>(".flight-engine__summary")?.click();
     expect(opened).toBe(1);
@@ -734,7 +763,7 @@ describe("engine monitor", () => {
     monitor.update(fakeReader(values, WRITE_ONLY));
     const shown = rows();
     expect(root.querySelector(".flight-engine__summary .flight-engine__spools")).not.toBeNull();
-    expect(root.querySelector(".flight-engine__details .flight-engine__spools")).toBeNull();
+    expect(root.querySelector("[data-section='live'] .flight-engine__spools")).toBeNull();
     expect(shown.N1).toBe("50.8 %");
     expect(shown.N2).toBe("69.7 %");
     expect(shown["Fuel flow"]).toBe("171 lb/h");

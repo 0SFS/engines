@@ -73,7 +73,7 @@ describe("quadcopter engine monitor", () => {
     const detach = monitor.attachDetails(host, irrelevant);
     expect(renderers).toHaveLength(8);
     expect(host.querySelectorAll(".flight-engine__rpm")).toHaveLength(4);
-    expect(host.textContent).toContain("Mini 2 motors");
+    expect(host.textContent).toContain("Mini 2 propellers");
     expect(host.textContent).toContain("Simulated");
     expect(host.textContent).toContain("each propeller's speed from the rotor model");
     expect(host.textContent).toContain("first-order lag");

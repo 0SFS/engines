@@ -50,16 +50,16 @@ export function createQuadEngineMonitor(root: HTMLElement, options: QuadEngineMo
   const text = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
   const passive = options.summaryMode === "passive";
   const container = element(passive ? "span" : "section", "flight-engine flight-quad-engine");
-  container.setAttribute("aria-label", "Quadcopter motor monitor");
+  container.setAttribute("aria-label", "Propeller speeds");
   const toggle = element(passive ? "span" : "button", "flight-engine__summary flight-quad-engine__summary");
   if (toggle instanceof HTMLButtonElement) toggle.type = "button";
-  toggle.setAttribute("aria-label", passive ? "Quadcopter motor RPM" : "Open quadcopter engine details");
+  toggle.setAttribute("aria-label", passive ? "Propeller speeds" : "Open propeller speeds");
   const details = element("section", "flight-engine flight-quad-engine__details");
-  details.setAttribute("aria-label", "Quadcopter engine details");
-  const heading = element("strong", "flight-quad-engine__heading", "Quadcopter motors");
+  details.setAttribute("aria-label", "Propeller speeds");
+  const heading = element("strong", "flight-quad-engine__heading", "Propellers");
   const source = element("span", "flight-quad-engine__source", "Simulated");
   const helpContent = element("p", "", "Top view, nose up: FL/FR are front left/right, RL/RR are rear left/right. RPM is each propeller's speed from the rotor model. The rotor follows the flight controller's command with a first-order lag. There is no ESC, motor or battery model, so this is not telemetry from a real aircraft. The ring motion is slowed for readability and scaled to the model's maximum rotor RPM. Pausing holds the rotors. Numeric readings remain available if WebGPU drawing is disabled or unavailable.");
-  const help = createHelpTooltip({ label: "Explain quadcopter motor RPM", content: helpContent });
+  const help = createHelpTooltip({ label: "Explain propeller speeds", content: helpContent });
   const titleRow = element("div", "flight-quad-engine__title");
   titleRow.append(heading, source, help.element);
   const detailSlot = element("div", "flight-quad-engine__detail-slot");
@@ -80,13 +80,13 @@ export function createQuadEngineMonitor(root: HTMLElement, options: QuadEngineMo
   });
   function createFace() {
     const grid = element("span", "flight-quad-engine__grid");
-    grid.setAttribute("role", "group"); grid.setAttribute("aria-label", "Motor RPM, top view, front up");
+    grid.setAttribute("role", "group"); grid.setAttribute("aria-label", "Propeller RPM, top view, front up");
     const front = element("span", "flight-quad-engine__front", "↑");
     front.setAttribute("aria-hidden", "true"); grid.append(front);
     const motors = POSITIONS.map(([position, short]) => {
       const motor = element("span", "flight-quad-engine__motor");
       motor.dataset.position = position;
-      motor.setAttribute("aria-label", `${position.replaceAll("-", " ")} motor`);
+      motor.setAttribute("aria-label", `${position.replaceAll("-", " ")} propeller`);
       const label = element("span", "flight-quad-engine__motor-label", short);
       const summary = createEngineSummary();
       const renderer = createEngineSpoolRenderer(summary.spools, {
@@ -145,7 +145,7 @@ export function createQuadEngineMonitor(root: HTMLElement, options: QuadEngineMo
     update(next, paused = false) {
       if (destroyed) return;
       reading = next; held = paused;
-      text(heading, next?.label ? `${next.label} motors` : "Quadcopter motors");
+      text(heading, next?.label ? `${next.label} propellers` : "Propellers");
       compact.update(next, paused); detailFace?.update(next, paused);
     },
     getReading: () => reading,
