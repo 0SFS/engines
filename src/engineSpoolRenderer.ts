@@ -184,7 +184,7 @@ async function gpuPainter(canvas: HTMLCanvasElement, device: GPUDevice): Promise
   }
 }
 
-/** The shared `noteCanvasDrawn` event from `@g-ai/3d-ui/browser`, used by name. */
+/** The shared `noteCanvasDrawn` event from `@g-ai/tabs-ui/browser`, used by name. */
 const CANVAS_DRAWN_EVENT = "foss-earth:canvas-drawn";
 
 function glPainter(canvas: HTMLCanvasElement, kind: "webgl2" | "webgl1", onLoss: () => void): Painter {
